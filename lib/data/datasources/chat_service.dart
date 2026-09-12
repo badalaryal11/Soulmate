@@ -10,6 +10,8 @@ import '../../core/constants/stickers.dart';
 import '../../core/utils/rate_limiter.dart';
 
 class ChatService {
+  static const String _geminiModelName = 'gemini-2.5-flash';
+
   // Shared HTTP client for connection reuse
   static final http.Client _client = http.Client();
 
@@ -49,7 +51,10 @@ class ChatService {
     // Check connectivity
     final connectivityResult = await _connectivity.checkConnectivity();
     if (connectivityResult.contains(ConnectivityResult.none)) {
-      return "Error: No internet connection.";
+      throw const AiServiceException(
+        userMessage: 'No internet connection. Check your connection and try again.',
+        diagnostic: 'Device reported no network connection.',
+      );
     }
 
     // Rate limit AI requests to prevent spam (max 1 per 2 seconds, burst up to 3)
@@ -90,12 +95,16 @@ class ChatService {
       }
     }
 
-    // Try Gemma First via Google AI
+    // Gemini is the primary provider. Gemma models are not served by the
+    // Gemini Developer API, so using a Gemini model here avoids a guaranteed
+    // model-not-found error.
     if (_geminiApiToken.isNotEmpty) {
-      if (kDebugMode) debugPrint("[Gemma] Attempting model: gemma-2-9b-it");
+      if (kDebugMode) {
+        debugPrint('[Gemini] Attempting model: $_geminiModelName');
+      }
       try {
         _geminiModel ??= GenerativeModel(
-          model: 'gemma-2-9b-it',
+          model: _geminiModelName,
           apiKey: _geminiApiToken,
         );
         final model = _geminiModel!;
@@ -158,12 +167,14 @@ class ChatService {
           }
         }
       } catch (e) {
-        if (kDebugMode) debugPrint("[Gemma] Chat Service Error: $e");
-        errorLog.writeln("Gemma: Exception($e)");
+        // Clear cached model so it is recreated (e.g. after an API key update)
+        _geminiModel = null;
+        if (kDebugMode) debugPrint('[Gemini] Chat service error: $e');
+        errorLog.writeln('Gemini: $e');
       }
     } else {
-      if (kDebugMode) debugPrint("Skipping Gemma: No API token configured.");
-      errorLog.writeln("Gemma: Skipped (no API token)");
+      if (kDebugMode) debugPrint('Skipping Gemini: No API token configured.');
+      errorLog.writeln('Gemini: no API token configured');
     }
 
     // Try other providers and models in order if Gemini fails or is not configured
@@ -218,22 +229,17 @@ class ChatService {
             }
           }
 
-          // Error handling
+          // Never pass a provider response body to the chat UI. It can be
+          // long, technical, and may contain account or billing details.
           String errorMsg;
           if (response.statusCode == 503) {
-            errorMsg = "503 Loading";
+            errorMsg = '503 service unavailable';
           } else if (response.statusCode == 401) {
-            errorMsg = "401 Unauthorized (Check API Token)";
+            errorMsg = '401 unauthorized';
             errorLog.writeln("$providerName/$modelId: $errorMsg");
             break; // Skip remaining models for this provider
           } else {
-            try {
-              final errorJson = jsonDecode(response.body);
-              errorMsg =
-                  "${response.statusCode} - ${errorJson['error']?['message'] ?? errorJson['error'] ?? response.body}";
-            } catch (_) {
-              errorMsg = "${response.statusCode} - ${response.body}";
-            }
+            errorMsg = '${response.statusCode} request failed';
           }
 
           errorLog.writeln("$providerName/$modelId: $errorMsg");
@@ -242,16 +248,32 @@ class ChatService {
             "[$providerName] Model $modelId failed: $errorMsg. Trying next...",
           );
           }
+
+          // Credits and rate limits apply to the entire provider account, not
+          // one model. Retrying every model only makes the failure slower.
+          if (response.statusCode == 402 || response.statusCode == 429) {
+            break;
+          }
         } catch (e) {
           if (kDebugMode) debugPrint('[$providerName] Chat Service Error ($modelId): $e');
-          errorLog.writeln("$providerName/$modelId: Exception($e)");
+          errorLog.writeln('$providerName/$modelId: ${_safeExceptionName(e)}');
         }
       }
     }
 
-    // If we exhausted all providers and models
-    return "AI Service Unavailable. Errors:\n$errorLog";
+    // The diagnostic is retained for debug logging only. Returning it used to
+    // save the full provider error dump as an AI message in the conversation.
+    final diagnostic = errorLog.toString().trim();
+    if (kDebugMode) debugPrint('AI providers unavailable: $diagnostic');
+    throw AiServiceException(
+      userMessage:
+          'I’m temporarily unable to reply. Please try again in a moment.',
+      diagnostic: diagnostic,
+    );
   }
+
+  static String _safeExceptionName(Object error) =>
+      error.runtimeType.toString();
 
   /// Close the shared HTTP client to free connection pool resources.
   /// After calling this, a new [ChatService] instance must be created
@@ -260,4 +282,19 @@ class ChatService {
     _client.close();
     _geminiModel = null;
   }
+}
+
+/// An AI failure whose display message is safe to show in a conversation.
+/// Provider diagnostics must remain out of the chat transcript.
+class AiServiceException implements Exception {
+  const AiServiceException({
+    required this.userMessage,
+    required this.diagnostic,
+  });
+
+  final String userMessage;
+  final String diagnostic;
+
+  @override
+  String toString() => userMessage;
 }

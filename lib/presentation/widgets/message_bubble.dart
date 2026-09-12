@@ -31,6 +31,7 @@ class MessageBubble extends StatelessWidget {
             !otherUser.imageUrl.startsWith('assets/'))
         ? otherUser.imageUrl
         : ImageGenerationService.generateProfileImageUrl(otherUser);
+    final displayText = _displayText(message.text);
 
     if (message.stickerUrl != null && message.stickerUrl!.isNotEmpty) {
       return Padding(
@@ -111,7 +112,7 @@ class MessageBubble extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(
-            message.text,
+            displayText,
             style: theme.textTheme.bodyLarge?.copyWith(
               color: isMe
                   ? Colors.white
@@ -180,5 +181,16 @@ class MessageBubble extends StatelessWidget {
     final minute = time.minute.toString().padLeft(2, '0');
     final amPm = time.hour >= 12 ? 'PM' : 'AM';
     return '$hour:$minute $amPm';
+  }
+
+  /// Old app versions saved the provider diagnostic log as an AI message.
+  /// Keep those legacy messages readable without exposing the raw log.
+  String _displayText(String text) {
+    if (!isMe &&
+        (text.startsWith('AI Service Unavailable. Errors:') ||
+            text.startsWith('Error: No internet connection.'))) {
+      return 'I’m temporarily unable to reply. Please try again in a moment.';
+    }
+    return text;
   }
 }

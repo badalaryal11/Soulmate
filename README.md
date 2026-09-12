@@ -62,7 +62,9 @@ Follow these steps to set up the project locally.
     ```
 
 3.  **Configure Environment:**
-    - Create a `.env` file in the root directory and specify your AI keys and API config.
+    - Copy `.env.example` to `.env` and set at least one provider key. `GEMINI_API_KEY` is the preferred provider.
+    - After changing `.env`, run a fresh `flutter run` or rebuild the app; Flutter bundles asset files at build time.
+    - Do not commit `.env` or ship production provider keys in a client build. Use a server-side proxy (such as Firebase Functions) for production.
     - Ensure `android/app/google-services.json` and `ios/Runner/GoogleService-Info.plist` are correctly placed.
 
 4.  **Run the App:**
