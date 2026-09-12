@@ -24,17 +24,14 @@ class ChatService {
   static String get _groqApiToken => dotenv.env['GROQ_API_KEY'] ?? '';
   static String get _geminiApiToken => dotenv.env['GEMINI_API_KEY'] ?? '';
 
-  // Provider configurations: each entry has a base URL, auth token, and models
+  /// Gemini API keys issued by Google AI Studio always start with 'AIza'.
+  /// Any other format is treated as misconfigured and skipped immediately.
+  static bool get _isValidGeminiKey =>
+      _geminiApiToken.isNotEmpty && _geminiApiToken.startsWith('AIza');
+
+  // Provider configurations — Groq is listed first as the primary fallback
+  // because it is the most reliable REST provider and its key format is valid.
   static List<Map<String, dynamic>> get _providers => [
-    {
-      'name': 'HuggingFace',
-      'url': 'https://router.huggingface.co/v1/chat/completions',
-      'token': _hfApiToken,
-      'models': [
-        'meta-llama/Llama-3.3-70B-Instruct',
-        'meta-llama/Llama-3.1-8B-Instruct',
-      ],
-    },
     {
       'name': 'Groq',
       'url': 'https://api.groq.com/openai/v1/chat/completions',
@@ -43,6 +40,15 @@ class ChatService {
         'llama-3.3-70b-versatile',
         'llama-3.1-8b-instant',
         'gemma2-9b-it',
+      ],
+    },
+    {
+      'name': 'HuggingFace',
+      'url': 'https://router.huggingface.co/v1/chat/completions',
+      'token': _hfApiToken,
+      'models': [
+        'meta-llama/Llama-3.3-70B-Instruct',
+        'meta-llama/Llama-3.1-8B-Instruct',
       ],
     },
   ];
@@ -98,7 +104,8 @@ class ChatService {
     // Gemini is the primary provider. Gemma models are not served by the
     // Gemini Developer API, so using a Gemini model here avoids a guaranteed
     // model-not-found error.
-    if (_geminiApiToken.isNotEmpty) {
+    // Keys must start with 'AIza'; anything else is skipped immediately.
+    if (_isValidGeminiKey) {
       if (kDebugMode) {
         debugPrint('[Gemini] Attempting model: $_geminiModelName');
       }
@@ -173,8 +180,11 @@ class ChatService {
         errorLog.writeln('Gemini: $e');
       }
     } else {
-      if (kDebugMode) debugPrint('Skipping Gemini: No API token configured.');
-      errorLog.writeln('Gemini: no API token configured');
+      final reason = _geminiApiToken.isEmpty
+          ? 'no API token configured'
+          : 'invalid key format (must start with "AIza") — get a new key from aistudio.google.com';
+      if (kDebugMode) debugPrint('Skipping Gemini: $reason');
+      errorLog.writeln('Gemini: $reason');
     }
 
     // Try other providers and models in order if Gemini fails or is not configured
