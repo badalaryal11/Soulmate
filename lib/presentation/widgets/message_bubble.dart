@@ -11,6 +11,7 @@ class MessageBubble extends StatelessWidget {
   final String currentUserId;
   final String chatId;
   final User otherUser;
+  final VoidCallback? onLongPress;
 
   const MessageBubble({
     super.key,
@@ -19,6 +20,7 @@ class MessageBubble extends StatelessWidget {
     required this.currentUserId,
     required this.chatId,
     required this.otherUser,
+    this.onLongPress,
   });
 
   @override
@@ -150,8 +152,15 @@ class MessageBubble extends StatelessWidget {
       ),
     );
 
+    final interactiveBubble = onLongPress != null
+        ? GestureDetector(
+            onLongPress: onLongPress,
+            child: bubble,
+          )
+        : bubble;
+
     if (isMe) {
-      return Align(alignment: Alignment.centerRight, child: bubble);
+      return Align(alignment: Alignment.centerRight, child: interactiveBubble);
     }
 
     return Row(
@@ -169,7 +178,7 @@ class MessageBubble extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Flexible(child: bubble),
+        Flexible(child: interactiveBubble),
       ],
     );
   }

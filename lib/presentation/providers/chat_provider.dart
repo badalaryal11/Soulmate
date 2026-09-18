@@ -17,6 +17,7 @@ import '../../domain/usecases/mark_messages_as_read_usecase.dart';
 import '../../domain/usecases/initialize_chat_usecase.dart';
 import '../../domain/usecases/send_ai_message_usecase.dart';
 import '../../domain/usecases/get_chat_metadata_stream_usecase.dart';
+import '../../domain/usecases/report_message_usecase.dart';
 
 class ChatProvider extends ChangeNotifier {
   // ignore: unused_field — reserved for future direct repository operations
@@ -31,6 +32,7 @@ class ChatProvider extends ChangeNotifier {
   final InitializeChatUseCase _initializeChatUseCase;
   final SendAiMessageUseCase _sendAiMessageUseCase;
   final GetChatMetadataStreamUseCase _getChatMetadataStreamUseCase;
+  final ReportMessageUseCase _reportMessageUseCase;
 
   ChatProvider({
     required AiChatRepository aiChatRepository,
@@ -43,6 +45,7 @@ class ChatProvider extends ChangeNotifier {
     required InitializeChatUseCase initializeChatUseCase,
     required SendAiMessageUseCase sendAiMessageUseCase,
     required GetChatMetadataStreamUseCase getChatMetadataStreamUseCase,
+    required ReportMessageUseCase reportMessageUseCase,
   }) : _aiChatRepository = aiChatRepository,
        _notificationRepository = notificationRepository,
        _getChatIdUseCase = getChatIdUseCase,
@@ -52,7 +55,8 @@ class ChatProvider extends ChangeNotifier {
        _markMessagesAsReadUseCase = markMessagesAsReadUseCase,
        _initializeChatUseCase = initializeChatUseCase,
        _sendAiMessageUseCase = sendAiMessageUseCase,
-       _getChatMetadataStreamUseCase = getChatMetadataStreamUseCase;
+       _getChatMetadataStreamUseCase = getChatMetadataStreamUseCase,
+       _reportMessageUseCase = reportMessageUseCase;
 
   late String _currentUserId;
   String? _chatId;
@@ -249,6 +253,18 @@ class ChatProvider extends ChangeNotifier {
 
   Future<void> sendMessage(String text) async {
     await _sendMessageInternal(text, saveToDb: true);
+  }
+
+  Future<void> reportMessage(ChatMessage message, String reason) async {
+    if (_chatId == null || _currentUser == null) return;
+    await _reportMessageUseCase(
+      chatId: _chatId!,
+      messageId: message.id,
+      reporterId: _currentUserId,
+      reportedUserId: message.senderId,
+      reason: reason,
+      messageText: message.text,
+    );
   }
 
   Future<void> sendSticker(String stickerUrl, int index) async {

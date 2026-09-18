@@ -28,6 +28,7 @@ import '../../domain/usecases/upload_profile_image_usecase.dart';
 import '../../domain/usecases/update_user_field_usecase.dart';
 import '../../domain/usecases/get_current_user_usecase.dart';
 import '../../domain/usecases/get_chat_metadata_stream_usecase.dart';
+import '../../domain/usecases/report_message_usecase.dart';
 import '../../domain/usecases/send_ai_message_usecase.dart';
 import '../../domain/usecases/sign_in_with_google_usecase.dart';
 import '../../domain/usecases/sign_in_with_apple_usecase.dart';
@@ -98,6 +99,7 @@ class ServiceLocator {
       getChatMetadataStreamUseCase: GetChatMetadataStreamUseCase(
         _chatRepository,
       ),
+      reportMessageUseCase: ReportMessageUseCase(_chatRepository),
     );
   }
 

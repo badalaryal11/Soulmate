@@ -265,6 +265,96 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  void _showReportBottomSheet(BuildContext context, ChatMessage message) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final chatProvider = context.read<ChatProvider>();
+
+    final reasons = [
+      'Offensive Content',
+      'Harassment/Hate Speech',
+      'Sexually Explicit',
+      'Self-Harm',
+      'Spam',
+      'Other',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (BuildContext bottomSheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colorScheme.outline.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Report Message',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Why are you reporting this message? Our team will review it shortly.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.72),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ...reasons.map((reason) => ListTile(
+                      title: Text(reason),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () async {
+                        Navigator.pop(bottomSheetContext);
+                        
+                        try {
+                          await chatProvider.reportMessage(message, reason);
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Message reported. Our team will review it shortly.'),
+                                duration: Duration(seconds: 3),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Error reporting message: $e'),
+                                backgroundColor: Colors.red,
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    )),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -550,6 +640,9 @@ class _ChatScreenState extends State<ChatScreen> {
                           currentUserId: currentUserId,
                           chatId: chatId,
                           otherUser: widget.user,
+                          onLongPress: message.senderId != currentUserId 
+                              ? () => _showReportBottomSheet(context, message)
+                              : null,
                         ),
                       );
                     },

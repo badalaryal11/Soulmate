@@ -30,5 +30,11 @@ service cloud.firestore {
     match /feedback/{feedbackId} {
       allow create: if request.auth != null;
     }
+    
+    // Reports collection for user reporting offensive content
+    match /reports/{reportId} {
+      allow create: if request.auth != null;
+      allow read, update, delete: if false; // Only admins can access reports via console/backend
+    }
   }
 }

@@ -104,4 +104,27 @@ class ChatRepositoryImpl implements ChatRepository {
       throw ServerFailure(e.toString());
     }
   }
+
+  @override
+  Future<void> reportMessage({
+    required String chatId,
+    required String messageId,
+    required String reporterId,
+    required String reportedUserId,
+    required String reason,
+    required String messageText,
+  }) async {
+    try {
+      await _databaseService.reportMessage(
+        chatId: chatId,
+        messageId: messageId,
+        reporterId: reporterId,
+        reportedUserId: reportedUserId,
+        reason: reason,
+        messageText: messageText,
+      );
+    } catch (e) {
+      throw ServerFailure(e.toString());
+    }
+  }
 }

@@ -8,6 +8,7 @@ import '../../domain/entities/chat_message.dart';
 import 'user_database_service.dart';
 import 'chat_database_service.dart';
 import 'feedback_service.dart';
+import 'report_service.dart';
 
 /// Facade that delegates to focused sub-services.
 ///
@@ -17,11 +18,13 @@ class DatabaseService {
   late final UserDatabaseService _userService;
   late final ChatDatabaseService _chatService;
   late final FeedbackService _feedbackService;
+  late final ReportService _reportService;
 
   /// Expose sub-services for direct use (preferred in new code).
   UserDatabaseService get userService => _userService;
   ChatDatabaseService get chatService => _chatService;
   FeedbackService get feedbackService => _feedbackService;
+  ReportService get reportService => _reportService;
 
   static FirebaseFirestore? _mockFirestoreStatic;
   static FirebaseStorage? _mockStorageStatic;
@@ -42,6 +45,7 @@ class DatabaseService {
     _userService = UserDatabaseService(firestore: fs, storage: st);
     _chatService = ChatDatabaseService();
     _feedbackService = FeedbackService(firestore: fs);
+    _reportService = ReportService(firestore: fs);
   }
 
   // --- User operations (delegate to UserDatabaseService) ---
@@ -110,6 +114,25 @@ class DatabaseService {
 
   Future<void> saveFeedback(String userId, String message) =>
       _feedbackService.saveFeedback(userId, message);
+
+  // --- Report operations (delegate to ReportService) ---
+
+  Future<void> reportMessage({
+    required String chatId,
+    required String messageId,
+    required String reporterId,
+    required String reportedUserId,
+    required String reason,
+    required String messageText,
+  }) =>
+      _reportService.reportMessage(
+        chatId: chatId,
+        messageId: messageId,
+        reporterId: reporterId,
+        reportedUserId: reportedUserId,
+        reason: reason,
+        messageText: messageText,
+      );
 
   Future<void> clearLocalChatCache() =>
       _chatService.clearLocalChatCache();
