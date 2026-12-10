@@ -225,13 +225,29 @@ class MockAuthRepository extends _i1.Mock implements _i8.AuthRepository {
   @override
   _i5.Future<_i2.UserCredential?> registerWithEmailAndPassword(
     String? email,
-    String? password,
-  ) =>
+    String? password, {
+    String? displayName,
+  }) =>
       (super.noSuchMethod(
-            Invocation.method(#registerWithEmailAndPassword, [email, password]),
+            Invocation.method(
+              #registerWithEmailAndPassword,
+              [email, password],
+              {#displayName: displayName},
+            ),
             returnValue: _i5.Future<_i2.UserCredential?>.value(),
           )
           as _i5.Future<_i2.UserCredential?>);
+
+  @override
+  _i5.Future<void> sendEmailVerification({String? displayName}) =>
+      (super.noSuchMethod(
+            Invocation.method(#sendEmailVerification, [], {
+              #displayName: displayName,
+            }),
+            returnValue: _i5.Future<void>.value(),
+            returnValueForMissingStub: _i5.Future<void>.value(),
+          )
+          as _i5.Future<void>);
 
   @override
   _i5.Future<void> sendPasswordResetEmail(String? email) =>

@@ -45,6 +45,8 @@ import '../../presentation/providers/profile_management_provider.dart';
 import '../../presentation/providers/match_provider.dart';
 import '../../presentation/providers/discovery_provider.dart';
 import '../../presentation/providers/login_provider.dart';
+import '../../presentation/providers/likes_provider.dart';
+import '../../presentation/providers/notification_provider.dart';
 
 /// Centralized dependency injection for the application.
 ///
@@ -73,6 +75,18 @@ class ServiceLocator {
   );
   static final NotificationRepository _notificationRepository =
       NotificationRepositoryImpl(_notificationService);
+
+  static NotificationProvider createNotificationProvider(
+      NotificationRepository repo) {
+    return NotificationProvider(notificationRepository: repo);
+  }
+
+  static LikesProvider createLikesProvider(CurrentUserProvider userProvider) {
+    return LikesProvider(
+      userRepository: userRepository,
+      currentUserProvider: userProvider,
+    );
+  }
 
   @visibleForTesting
   static void setMockRepositories({

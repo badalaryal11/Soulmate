@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -19,10 +20,25 @@ import 'package:soulmate/core/utils/image_utils.dart';
 import 'package:soulmate/presentation/widgets/profile_tab.dart';
 import 'package:soulmate/presentation/widgets/filter_chip_widget.dart';
 
+import 'package:soulmate/domain/entities/user.dart';
 import 'package:soulmate/presentation/screens/create_profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final int initialTab;
+  const HomeScreen({super.key, this.initialTab = 0});
+
+  static _HomeScreenState? _activeState;
+
+  /// Switches the active [HomeScreen] tab if one is currently mounted.
+  /// Returns `true` if handled, `false` if no [HomeScreen] is mounted.
+  static bool switchToTabIfMounted(int index) {
+    final state = _activeState;
+    if (state != null && state.mounted) {
+      state._onItemTapped(index);
+      return true;
+    }
+    return false;
+  }
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -92,14 +108,19 @@ class _AgePill extends StatelessWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final CardSwiperController controller = CardSwiperController();
   late final DiscoveryProvider _discoveryProvider;
+  late int _selectedIndex;
+  late final void Function(User) _onMatchFoundCallback;
+  late final void Function(User) _onMatchUndoneCallback;
 
   @override
   void initState() {
     super.initState();
+    HomeScreen._activeState = this;
     _discoveryProvider = context.read<DiscoveryProvider>();
+    _selectedIndex = widget.initialTab;
 
     // Set up match listener immediately so we don't miss early swipes
-    _discoveryProvider.onMatchFound = (user) {
+    _onMatchFoundCallback = (user) {
       if (!mounted) return;
 
       final notificationProvider = context.read<NotificationProvider>();
@@ -109,6 +130,11 @@ class _HomeScreenState extends State<HomeScreen> {
           title: 'New Match! 🎉',
           body: 'You and ${user.firstName} liked each other. Say hi!',
           delay: const Duration(seconds: 1),
+          payload: jsonEncode({
+            'type': 'match',
+            'matcherUserId': user.id,
+            'alreadyShownMatchScreen': true,
+          }),
         );
       }
 
@@ -127,11 +153,13 @@ class _HomeScreenState extends State<HomeScreen> {
         MaterialPageRoute(builder: (context) => MatchScreen(user: user)),
       );
     };
+    _discoveryProvider.onMatchFound = _onMatchFoundCallback;
 
-    _discoveryProvider.onMatchUndone = (user) {
+    _onMatchUndoneCallback = (user) {
       if (!mounted) return;
       context.read<MatchProvider>().unmatchUser(user.id);
     };
+    _discoveryProvider.onMatchUndone = _onMatchUndoneCallback;
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final currentUserProvider = context.read<CurrentUserProvider>();
@@ -166,13 +194,18 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  int _selectedIndex = 0;
-
   @override
   void dispose() {
-    // Use the cached reference — calling context.read<>() inside dispose() is unsafe
-    _discoveryProvider.onMatchFound = null;
-    _discoveryProvider.onMatchUndone = null;
+    if (identical(HomeScreen._activeState, this)) {
+      HomeScreen._activeState = null;
+    }
+    // Only clear callbacks if they still belong to this HomeScreen instance.
+    if (identical(_discoveryProvider.onMatchFound, _onMatchFoundCallback)) {
+      _discoveryProvider.onMatchFound = null;
+    }
+    if (identical(_discoveryProvider.onMatchUndone, _onMatchUndoneCallback)) {
+      _discoveryProvider.onMatchUndone = null;
+    }
     controller.dispose();
     super.dispose();
   }

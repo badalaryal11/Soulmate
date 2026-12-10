@@ -9,6 +9,7 @@ import 'package:soulmate/presentation/screens/settings_screen.dart';
 import 'package:soulmate/presentation/providers/theme_provider.dart';
 import 'package:soulmate/presentation/providers/notification_provider.dart';
 import 'package:soulmate/presentation/providers/login_provider.dart';
+import 'package:soulmate/domain/entities/app_notification.dart';
 import 'package:soulmate/domain/repositories/notification_repository.dart';
 
 class MockAuthRepository extends Mock implements AuthRepository {
@@ -21,7 +22,22 @@ class MockAuthRepository extends Mock implements AuthRepository {
 }
 
 class MockNotificationRepository extends Mock
-    implements NotificationRepository {}
+    implements NotificationRepository {
+  @override
+  Stream<AppNotification> get foregroundNotifications =>
+      const Stream<AppNotification>.empty();
+
+  @override
+  Stream<Map<String, dynamic>> get notificationTaps =>
+      const Stream<Map<String, dynamic>>.empty();
+
+  @override
+  Future<void> syncPushPreferences({
+    required bool matchesEnabled,
+    required bool messagesEnabled,
+    required bool engagementEnabled,
+  }) => Future<void>.value();
+}
 
 class MockUserRepository extends Mock implements UserRepository {}
 

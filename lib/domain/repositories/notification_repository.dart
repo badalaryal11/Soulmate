@@ -1,8 +1,16 @@
+import '../entities/app_notification.dart';
+
 /// Abstract interface for notification operations.
 ///
 /// Wraps the concrete [NotificationService] so the presentation
 /// layer never imports data-layer classes directly.
 abstract class NotificationRepository {
+  /// Broadcast stream of foreground notifications that passed preference filters.
+  Stream<AppNotification> get foregroundNotifications;
+
+  /// Broadcast stream of decoded payloads emitted when a local notification is tapped.
+  Stream<Map<String, dynamic>> get notificationTaps;
+
   /// Initialize the notification plugin and request permissions.
   Future<void> initialize();
 

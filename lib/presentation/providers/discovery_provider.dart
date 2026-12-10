@@ -17,8 +17,8 @@ class DiscoveryProvider extends ChangeNotifier {
   static const int _maxUsers = 200;
   static const int _maxImageUrls = 300;
   static const int _maxSeenIds = 500;
-  static const int _minRightSwipesBeforeSimulatedMatch = 3;
-  static const int _maxRightSwipesBeforeSimulatedMatch = 8;
+  static const int _minRightSwipesBeforeSimulatedMatch = 2;
+  static const int _maxRightSwipesBeforeSimulatedMatch = 4;
 
   final GetUsersUseCase _getUsersUseCase;
   final CurrentUserProvider _currentUserProvider;
@@ -53,6 +53,7 @@ class DiscoveryProvider extends ChangeNotifier {
   final Set<String> _seenUserIds = {};
   final Set<String> _swipedUserIds = {};
   final Set<String> _matchedUserIds = {};
+  final Set<String> _incomingLikerIds = {};
   DiscoveryStatus _status = DiscoveryStatus.initial;
   String? _errorMessage;
   String? _lastFirestoreUserId;
@@ -88,6 +89,26 @@ class DiscoveryProvider extends ChangeNotifier {
   final List<User> _undoUserStack = [];
   final List<int> _undoIndexStack = [];
   bool get canUndo => _undoUserStack.isNotEmpty;
+
+  /// Updates the known set of user IDs who have already liked the current user
+  /// (e.g. from the real-time `likes` subcollection), enabling immediate mutual
+  /// match detection even if the deck was loaded earlier.
+  void updateIncomingLikerIds(Set<String> likerIds) {
+    _incomingLikerIds
+      ..clear()
+      ..addAll(likerIds);
+  }
+
+  /// Marks a user as already matched (e.g. from "Who Liked You") so they do
+  /// not trigger a duplicate match later.
+  void markUserMatched(String userId) {
+    _matchedUserIds.add(userId);
+    if (!_swipedUserIds.contains(userId)) {
+      _swipedUserIds.add(userId);
+      _updateFilteredUsers();
+      notifyListeners();
+    }
+  }
 
   void _updateFilteredUsers() {
     _filteredUsers = _users.where((user) {
@@ -352,7 +373,9 @@ class DiscoveryProvider extends ChangeNotifier {
 
     if (_matchedUserIds.contains(swipedUser.id)) return;
 
-    bool hasMatch = swipedUser.favoriteUserIds.contains(currentUser.id);
+    bool hasMatch =
+        swipedUser.favoriteUserIds.contains(currentUser.id) ||
+        _incomingLikerIds.contains(swipedUser.id);
 
     // Ensure simulated matches trigger reliably by waiting for a random number
     // of right swipes before guaranteeing a match.
@@ -372,12 +395,13 @@ class DiscoveryProvider extends ChangeNotifier {
         const Duration(seconds: 1),
       )) {
         _matchedUserIds.add(swipedUser.id);
-        
+
         // Defer navigation to MatchScreen until after the current frame/animation completes
         final capturedUser = swipedUser;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           onMatchFound?.call(capturedUser);
         });
+        WidgetsBinding.instance.ensureVisualUpdate();
 
         _rightSwipesSinceLastMatch = 0;
         _nextSimulatedMatchSwipeTarget = _pickNextSimulatedMatchSwipeTarget();

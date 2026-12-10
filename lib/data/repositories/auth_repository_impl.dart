@@ -57,10 +57,24 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<UserCredential?> registerWithEmailAndPassword(
     String email,
-    String password,
-  ) async {
+    String password, {
+    String? displayName,
+  }) async {
     try {
-      return await _authService.registerWithEmailAndPassword(email, password);
+      return await _authService.registerWithEmailAndPassword(
+        email,
+        password,
+        displayName: displayName,
+      );
+    } catch (e) {
+      rethrow;
+    }
+  }
+
+  @override
+  Future<void> sendEmailVerification({String? displayName}) async {
+    try {
+      await _authService.sendEmailVerification(displayName: displayName);
     } catch (e) {
       rethrow;
     }

@@ -1,3 +1,4 @@
+import '../../domain/entities/app_notification.dart';
 import '../../domain/repositories/notification_repository.dart';
 import '../datasources/notification_service.dart';
 
@@ -6,6 +7,14 @@ class NotificationRepositoryImpl implements NotificationRepository {
   final NotificationService _notificationService;
 
   NotificationRepositoryImpl(this._notificationService);
+
+  @override
+  Stream<AppNotification> get foregroundNotifications =>
+      _notificationService.foregroundNotifications;
+
+  @override
+  Stream<Map<String, dynamic>> get notificationTaps =>
+      _notificationService.notificationTaps;
 
   @override
   Future<void> initialize() async {

@@ -8,6 +8,7 @@ import '../../domain/entities/user.dart';
 import '../../presentation/providers/chat_provider.dart';
 import '../../presentation/providers/current_user_provider.dart';
 import '../../presentation/providers/match_provider.dart';
+import '../../presentation/providers/notification_provider.dart';
 import '../../presentation/providers/profile_management_provider.dart';
 import '../../presentation/widgets/message_bubble.dart';
 import '../../presentation/widgets/typing_bubble.dart';
@@ -29,11 +30,24 @@ class _ChatScreenState extends State<ChatScreen> {
   final ScrollController _scrollController = ScrollController();
   bool _isSearching = false;
   String _searchQuery = '';
+  NotificationProvider? _notificationProvider;
+  String? _activeChatId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    try {
+      _notificationProvider = context.read<NotificationProvider>();
+    } catch (_) {
+      _notificationProvider = null;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       final currentUser = context.read<CurrentUserProvider>().currentUser;
       if (currentUser != null) {
         final chatProvider = context.read<ChatProvider>();
@@ -59,9 +73,15 @@ class _ChatScreenState extends State<ChatScreen> {
             );
           }
         };
-        chatProvider.initChat(currentUser, widget.user);
+        await chatProvider.initChat(currentUser, widget.user);
+        if (mounted && chatProvider.chatId != null) {
+          _activeChatId = chatProvider.chatId;
+          _notificationProvider?.setActiveChatId(_activeChatId);
+        }
       }
-      _precacheStickers();
+      if (mounted) {
+        _precacheStickers();
+      }
     });
   }
 
@@ -81,6 +101,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _notificationProvider?.clearActiveChatId(_activeChatId);
     _controller.dispose();
     _searchController.dispose();
     _scrollController.dispose();
@@ -327,7 +348,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         
                         try {
                           await chatProvider.reportMessage(message, reason);
-                          if (mounted) {
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                 content: Text('Message reported. Our team will review it shortly.'),
@@ -336,7 +357,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             );
                           }
                         } catch (e) {
-                          if (mounted) {
+                          if (context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text('Error reporting message: $e'),

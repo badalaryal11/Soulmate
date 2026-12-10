@@ -36,23 +36,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
       setState(() => _isLoading = true);
 
       try {
+        final firstName = _firstNameController.text.trim();
         debugPrint("Starting registration...");
         final credential = await ServiceLocator.authRepository
             .registerWithEmailAndPassword(
               _emailController.text.trim(),
               _passwordController.text.trim(),
+              displayName: firstName,
             );
         debugPrint("Auth successful: ${credential?.user?.uid}");
 
         if (credential != null && credential.user != null) {
-          // Update Display Name if provided
-          if (_firstNameController.text.isNotEmpty) {
-            await credential.user!.updateDisplayName(
-              _firstNameController.text.trim(),
-            );
-            await credential.user!.reload(); // Reload to get updated profile
-          }
-
           debugPrint(
             "Registration successful, redirecting to Create Profile...",
           );
@@ -63,7 +57,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             Navigator.pushReplacement(
               context,
               MaterialPageRoute(
-                builder: (context) => const EmailVerificationScreen(),
+                builder: (context) =>
+                    const EmailVerificationScreen(emailJustSent: true),
               ),
             );
           } else {

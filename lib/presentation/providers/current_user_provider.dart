@@ -38,6 +38,12 @@ class CurrentUserProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void clearUser() {
+    _currentUser = null;
+    _hasHandledDailyLogin = false;
+    notifyListeners();
+  }
+
   bool _hasHandledDailyLogin = false;
 
   void _handleDailyLogin() {

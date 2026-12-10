@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:soulmate/core/constants/app_constants.dart';
 import 'package:soulmate/core/di/service_locator.dart';
 import 'package:soulmate/domain/repositories/auth_repository.dart';
+import 'package:soulmate/presentation/providers/current_user_provider.dart';
 import 'package:soulmate/presentation/providers/theme_provider.dart';
 import 'package:soulmate/presentation/providers/notification_provider.dart';
 import 'package:soulmate/presentation/providers/profile_management_provider.dart';
@@ -278,6 +279,9 @@ class SettingsScreen extends StatelessWidget {
             onTap: () async {
               await auth.signOut();
               if (context.mounted) {
+                try {
+                  context.read<CurrentUserProvider>().clearUser();
+                } catch (_) {}
                 Navigator.of(context).pushAndRemoveUntil(
                   MaterialPageRoute(builder: (context) => const LoginScreen()),
                   (route) => false,

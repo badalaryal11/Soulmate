@@ -8,11 +8,13 @@ import 'package:app_links/app_links.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'presentation/screens/home_screen.dart';
 import 'presentation/screens/login_screen.dart';
+import 'presentation/screens/match_screen.dart';
 import 'presentation/screens/reset_password_screen.dart';
 import 'presentation/screens/chat_screen.dart';
 import 'presentation/providers/theme_provider.dart';
 import 'presentation/providers/notification_provider.dart';
 import 'presentation/providers/chat_provider.dart';
+import 'presentation/widgets/in_app_notification_overlay.dart';
 import 'core/di/service_locator.dart';
 import 'core/theme/app_theme.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -20,6 +22,7 @@ import 'presentation/providers/current_user_provider.dart';
 import 'presentation/providers/profile_management_provider.dart';
 import 'presentation/providers/match_provider.dart';
 import 'presentation/providers/discovery_provider.dart';
+import 'presentation/providers/likes_provider.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -102,6 +105,7 @@ class _SoulmateAppState extends State<SoulmateApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late AppLinks _appLinks;
   StreamSubscription<Uri>? _linkSubscription;
+  StreamSubscription<Map<String, dynamic>>? _localTapSubscription;
 
   @override
   void initState() {
@@ -131,6 +135,7 @@ class _SoulmateAppState extends State<SoulmateApp> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _linkSubscription?.cancel();
+    _localTapSubscription?.cancel();
     super.dispose();
   }
 
@@ -254,21 +259,54 @@ class _SoulmateAppState extends State<SoulmateApp> with WidgetsBindingObserver {
         _handlePushNavigation(message);
       }
     });
+    _localTapSubscription = ServiceLocator.notificationRepository.notificationTaps
+        .listen(_handlePushDataNavigation);
   }
 
   Future<void> _handlePushNavigation(RemoteMessage message) async {
-    final data = message.data;
-    final type = (data['type'] ?? '').toString().toLowerCase();
-    if (type != 'message') return;
+    await _handlePushDataNavigation(message.data);
+  }
+
+  void _navigateToHomeMatchesTab() {
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    if (!HomeScreen.switchToTabIfMounted(1)) {
+      _navigatorKey.currentState?.push(
+        MaterialPageRoute(
+          builder: (context) => const HomeScreen(initialTab: 1),
+        ),
+      );
+    }
+  }
+
+  Future<void> _handlePushDataNavigation(Map<String, dynamic> data) async {
+    final type = (data['type'] ?? '').toString().trim().toLowerCase();
+    if (type == 'like') {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _navigateToHomeMatchesTab();
+      });
+      return;
+    }
+
+    if (type != 'message' && type != 'match') return;
 
     final chatId = (data['chatId'] ?? '').toString().trim();
-    if (chatId.isEmpty) return;
-
     final currentUid = ServiceLocator.authRepository.currentUser?.uid;
-    if (currentUid == null) return;
 
-    String otherUserId = (data['senderId'] ?? '').toString().trim();
-    if (otherUserId.isEmpty) {
+    // Avoid pushing a duplicate ChatScreen if the user is already viewing it.
+    final navContext = _navigatorKey.currentContext;
+    if (type == 'message' && chatId.isNotEmpty && navContext != null) {
+      final activeChatId = Provider.of<NotificationProvider>(
+        navContext,
+        listen: false,
+      ).activeChatId;
+      if (activeChatId == chatId) return;
+    }
+
+    String otherUserId = (data['senderId'] ?? data['matcherUserId'] ?? '')
+        .toString()
+        .trim();
+    if (otherUserId.isEmpty && currentUid != null && chatId.isNotEmpty) {
       final prefix = '${currentUid}_';
       final suffix = '_$currentUid';
       if (chatId.startsWith(prefix) && chatId.length > prefix.length) {
@@ -277,11 +315,52 @@ class _SoulmateAppState extends State<SoulmateApp> with WidgetsBindingObserver {
         otherUserId = chatId.substring(0, chatId.length - suffix.length);
       }
     }
-    if (otherUserId.isEmpty || otherUserId == currentUid) return;
+
+    if (type == 'match' && (otherUserId.isEmpty || currentUid == null)) {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _navigateToHomeMatchesTab();
+      });
+      return;
+    }
+
+    if (currentUid == null || otherUserId.isEmpty || otherUserId == currentUid) {
+      return;
+    }
 
     final user = await ServiceLocator.userRepository.getUser(otherUserId);
-    if (user == null) return;
+    if (user == null) {
+      if (type == 'match' && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _navigateToHomeMatchesTab();
+        });
+      }
+      return;
+    }
     if (!mounted) return;
+
+    if (type == 'match') {
+      final ctx = _navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        Provider.of<MatchProvider>(ctx, listen: false).addMatch(user);
+        Provider.of<DiscoveryProvider>(ctx, listen: false).markUserMatched(
+          user.id,
+        );
+      }
+      final alreadyShownMatchScreen =
+          data['alreadyShownMatchScreen'] == true ||
+          data['alreadyShownMatchScreen'] == 'true';
+      if (!alreadyShownMatchScreen) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _navigatorKey.currentState?.push(
+            MaterialPageRoute(
+              builder: (context) => MatchScreen(user: user),
+            ),
+          );
+        });
+        return;
+      }
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _navigatorKey.currentState?.push(
@@ -328,19 +407,29 @@ class _SoulmateAppState extends State<SoulmateApp> with WidgetsBindingObserver {
             return previous;
           }
         ),
-        ChangeNotifierProxyProvider<CurrentUserProvider, DiscoveryProvider>(
+        ChangeNotifierProxyProvider<CurrentUserProvider, LikesProvider>(
+          create: (context) => ServiceLocator.createLikesProvider(
+            Provider.of<CurrentUserProvider>(context, listen: false),
+          ),
+          update: (_, currentUser, previous) =>
+              previous ?? ServiceLocator.createLikesProvider(currentUser),
+        ),
+        ChangeNotifierProxyProvider2<
+          CurrentUserProvider,
+          LikesProvider,
+          DiscoveryProvider
+        >(
           create: (context) => ServiceLocator.createDiscoveryProvider(
             Provider.of<CurrentUserProvider>(context, listen: false),
           ),
-          update: (_, currentUser, previous) {
-            // Can't easily check previous user ID in DiscoveryProvider, so we'll just check if previous is null.
-            // Actually, we can add `currentUserProvider` to DiscoveryProvider but let's just return previous if it exists.
-            // A better way is to update the reference manually if needed, but since we can't without changing 
-            // the provider, we will recreate it. DiscoveryProvider does have state (users).
-            // Let's modify DiscoveryProvider and MatchProvider to allow updating the current user.
-            // Wait, for now just keeping it simple: if previous is null return new.
-            return previous ?? ServiceLocator.createDiscoveryProvider(currentUser);
-          }
+          update: (_, currentUser, likesProvider, previous) {
+            final provider =
+                previous ?? ServiceLocator.createDiscoveryProvider(currentUser);
+            provider.updateIncomingLikerIds(
+              likesProvider.likes.map((l) => l.likerId).toSet(),
+            );
+            return provider;
+          },
         ),
         ChangeNotifierProvider(create: (_) => ThemeProvider()),
         ChangeNotifierProvider(
@@ -362,6 +451,14 @@ class _SoulmateAppState extends State<SoulmateApp> with WidgetsBindingObserver {
             themeMode: themeProvider.themeMode,
             theme: AppTheme.light(),
             darkTheme: AppTheme.dark(),
+            builder: (context, child) {
+              return InAppNotificationOverlay(
+                onNotificationTap: (notification) {
+                  _handlePushDataNavigation(notification.data);
+                },
+                child: child ?? const SizedBox.shrink(),
+              );
+            },
             home: ServiceLocator.authRepository.currentUser != null
                 ? const HomeScreen()
                 : const LoginScreen(),

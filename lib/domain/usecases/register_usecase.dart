@@ -6,7 +6,15 @@ class RegisterUseCase {
 
   RegisterUseCase(this.repository);
 
-  Future<UserCredential?> call(String email, String password) {
-    return repository.registerWithEmailAndPassword(email, password);
+  Future<UserCredential?> call(
+    String email,
+    String password, {
+    String? displayName,
+  }) {
+    return repository.registerWithEmailAndPassword(
+      email,
+      password,
+      displayName: displayName,
+    );
   }
 }

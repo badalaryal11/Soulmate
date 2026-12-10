@@ -29,8 +29,12 @@ abstract class AuthRepository {
   /// Register with email and password.
   Future<UserCredential?> registerWithEmailAndPassword(
     String email,
-    String password,
-  );
+    String password, {
+    String? displayName,
+  });
+
+  /// Send or resend an email verification message for the current user.
+  Future<void> sendEmailVerification({String? displayName});
 
   /// Send password reset email.
   Future<void> sendPasswordResetEmail(String email);

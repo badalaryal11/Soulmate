@@ -7,6 +7,8 @@ import '../providers/current_user_provider.dart';
 import '../providers/match_provider.dart';
 import '../widgets/user_avatar.dart';
 import 'chat_screen.dart';
+import '../providers/likes_provider.dart';
+import 'likes_screen.dart';
 
 
 class MatchesListScreen extends StatefulWidget {
@@ -152,6 +154,120 @@ class _MatchesListScreenState extends State<MatchesListScreen>
                         ),
                       ),
                     ),
+                  ),
+                ),
+              ),
+              const SliverToBoxAdapter(
+                child: _SectionHeading(
+                  title: 'Who Liked You',
+                  subtitle: 'People who want to match',
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Consumer<LikesProvider>(
+                  builder: (context, likesProvider, _) {
+                    final pendingCount = likesProvider.pendingLikes.length;
+                    
+                    return InkWell(
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const LikesScreen(),
+                          ),
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                colorScheme.primary.withValues(alpha: 0.1),
+                                colorScheme.secondary.withValues(alpha: 0.05),
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(AppThemeTokens.radiusLg),
+                            border: Border.all(
+                              color: colorScheme.primary.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Stack(
+                                children: [
+                                  Container(
+                                    width: 48,
+                                    height: 48,
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.primary,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.favorite,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  if (pendingCount > 0)
+                                    Positioned(
+                                      right: 0,
+                                      top: 0,
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: const BoxDecoration(
+                                          color: Colors.red,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Text(
+                                          '$pendingCount',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'See who liked you',
+                                      style: theme.textTheme.titleMedium?.copyWith(
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    Text(
+                                      pendingCount > 0 
+                                          ? 'You have $pendingCount new ${pendingCount == 1 ? 'like' : 'likes'}!'
+                                          : 'Find out who swiped right',
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        color: theme.textTheme.bodyMedium?.color?.withValues(alpha: 0.7),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(Icons.chevron_right),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Divider(
+                    height: 1,
+                    color: colorScheme.outline.withValues(alpha: 0.45),
                   ),
                 ),
               ),

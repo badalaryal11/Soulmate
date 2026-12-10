@@ -2,6 +2,7 @@ import '../../domain/entities/user.dart' as domain;
 import '../../domain/repositories/user_repository.dart';
 import '../datasources/database_service.dart';
 import '../datasources/api_service.dart';
+import '../models/like_model.dart';
 import '../../core/error/failures.dart';
 import '../../core/error/exceptions.dart';
 
@@ -73,6 +74,11 @@ class UserRepositoryImpl implements UserRepository {
     } catch (e) {
       throw ServerFailure(e.toString());
     }
+  }
+
+  @override
+  Stream<List<LikeModel>> getLikesStream(String userId) {
+    return _databaseService.getLikesStream(userId);
   }
 
   @override

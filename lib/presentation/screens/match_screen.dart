@@ -5,16 +5,42 @@ import '../../core/utils/image_utils.dart';
 import '../../domain/entities/user.dart';
 import '../../core/utils/image_generation_service.dart';
 import '../providers/current_user_provider.dart';
+import '../providers/notification_provider.dart';
 import '../../core/di/service_locator.dart';
 import 'chat_screen.dart';
 
-class MatchScreen extends StatelessWidget {
+class MatchScreen extends StatefulWidget {
   final User user;
 
   const MatchScreen({super.key, required this.user});
 
   @override
+  State<MatchScreen> createState() => _MatchScreenState();
+}
+
+class _MatchScreenState extends State<MatchScreen> {
+  NotificationProvider? _notificationProvider;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    try {
+      _notificationProvider = context.read<NotificationProvider>();
+      _notificationProvider?.setSuppressMatchPopups(true);
+    } catch (_) {
+      _notificationProvider = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _notificationProvider?.setSuppressMatchPopups(false);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final user = widget.user;
     return Scaffold(
       backgroundColor: Colors.black.withValues(alpha: 0.9),
       body: SafeArea(

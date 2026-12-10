@@ -9,6 +9,8 @@ import 'user_database_service.dart';
 import 'chat_database_service.dart';
 import 'feedback_service.dart';
 import 'report_service.dart';
+import 'likes_database_service.dart';
+import '../models/like_model.dart';
 
 /// Facade that delegates to focused sub-services.
 ///
@@ -19,12 +21,14 @@ class DatabaseService {
   late final ChatDatabaseService _chatService;
   late final FeedbackService _feedbackService;
   late final ReportService _reportService;
+  late final LikesDatabaseService _likesService;
 
   /// Expose sub-services for direct use (preferred in new code).
   UserDatabaseService get userService => _userService;
   ChatDatabaseService get chatService => _chatService;
   FeedbackService get feedbackService => _feedbackService;
   ReportService get reportService => _reportService;
+  LikesDatabaseService get likesService => _likesService;
 
   static FirebaseFirestore? _mockFirestoreStatic;
   static FirebaseStorage? _mockStorageStatic;
@@ -46,6 +50,7 @@ class DatabaseService {
     _chatService = ChatDatabaseService();
     _feedbackService = FeedbackService(firestore: fs);
     _reportService = ReportService(firestore: fs);
+    _likesService = LikesDatabaseService(firestore: fs);
   }
 
   // --- User operations (delegate to UserDatabaseService) ---
@@ -73,6 +78,11 @@ class DatabaseService {
     limit: limit,
     lastUserId: lastUserId,
   );
+
+  // --- Likes operations (delegate to LikesDatabaseService) ---
+  
+  Stream<List<LikeModel>> getLikesStream(String userId) => 
+      _likesService.getLikesStream(userId);
 
   // --- Chat operations (delegate to ChatDatabaseService) ---
 

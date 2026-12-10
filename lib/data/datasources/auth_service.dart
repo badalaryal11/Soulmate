@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -10,8 +11,6 @@ import 'package:credential_manager/credential_manager.dart' hide User;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
-
-
   static const String _appleProviderId = 'apple.com';
   static const String _errorNoCurrentUserCode = 'no-current-user';
   static const String _errorNoCurrentUMsg = 'No user is currently signed in.';
@@ -29,6 +28,11 @@ class AuthService {
   final FirebaseAuth _auth;
   final GoogleSignIn _googleSignIn;
   final FlutterSecureStorage _secureStorage;
+  final FirebaseFunctions? _functionsOverride;
+  FirebaseFunctions? _lazyFunctions;
+  FirebaseFunctions get _functions =>
+      _functionsOverride ?? (_lazyFunctions ??= FirebaseFunctions.instance);
+
   final CredentialManager _credentialManager = CredentialManager();
   bool _isCredentialManagerInitialized = false;
   final Completer<void> _initCompleter = Completer<void>();
@@ -37,9 +41,11 @@ class AuthService {
     FirebaseAuth? auth,
     GoogleSignIn? googleSignIn,
     FlutterSecureStorage? secureStorage,
+    FirebaseFunctions? functions,
   }) : _auth = auth ?? FirebaseAuth.instance,
        _googleSignIn = googleSignIn ?? GoogleSignIn.instance,
-       _secureStorage = secureStorage ?? const FlutterSecureStorage() {
+       _secureStorage = secureStorage ?? const FlutterSecureStorage(),
+       _functionsOverride = functions {
     _initAuth();
   }
 
@@ -65,7 +71,11 @@ class AuthService {
       if (_credentialManager.isSupportedPlatform) {
         final clientId = dotenv.env['GOOGLE_CLIENT_ID'];
         if (clientId == null || clientId.isEmpty) {
-          if (kDebugMode) debugPrint("WARNING: GOOGLE_CLIENT_ID is missing from .env file. Credential Manager might fail.");
+          if (kDebugMode) {
+            debugPrint(
+              "WARNING: GOOGLE_CLIENT_ID is missing from .env file. Credential Manager might fail.",
+            );
+          }
         }
         await _credentialManager.init(
           preferImmediatelyAvailableCredentials: true,
@@ -77,8 +87,6 @@ class AuthService {
       if (kDebugMode) debugPrint("Failed to initialize CredentialManager: $e");
     }
   }
-
-
 
   // Stream of auth changes
   Stream<User?> get authStateChanges => _auth.authStateChanges();
@@ -103,12 +111,14 @@ class AuthService {
 
         if (kDebugMode) {
           debugPrint(
-          "Google auth idToken present: ${googleAuth.idToken != null}",
-        );
+            "Google auth idToken present: ${googleAuth.idToken != null}",
+          );
         }
 
         if (googleAuth.idToken == null) {
-          if (kDebugMode) debugPrint("Google Sign-In returned no idToken — aborting.");
+          if (kDebugMode) {
+            debugPrint("Google Sign-In returned no idToken — aborting.");
+          }
           return null;
         }
 
@@ -121,8 +131,8 @@ class AuthService {
     } on PlatformException catch (e, stackTrace) {
       if (kDebugMode) {
         debugPrint(
-        "PlatformException signing in with Google: ${e.code} - ${e.message}",
-      );
+          "PlatformException signing in with Google: ${e.code} - ${e.message}",
+        );
       }
       if (kDebugMode) debugPrint("Stack trace: $stackTrace");
       // Error code 10 / 16 = SHA fingerprint mismatch (common in Play Store builds)
@@ -151,8 +161,8 @@ class AuthService {
     } on FirebaseAuthException catch (e) {
       if (kDebugMode) {
         debugPrint(
-        "FirebaseAuthException during Google Sign-In: ${e.code} - ${e.message}",
-      );
+          "FirebaseAuthException during Google Sign-In: ${e.code} - ${e.message}",
+        );
       }
       rethrow;
     } catch (e, stackTrace) {
@@ -194,7 +204,8 @@ class AuthService {
           '${appleCredential.givenName} ${appleCredential.familyName ?? ''}'
               .trim(),
         );
-      } else if (userCredential.user?.displayName == null || userCredential.user!.displayName!.isEmpty) {
+      } else if (userCredential.user?.displayName == null ||
+          userCredential.user!.displayName!.isEmpty) {
         // Fallback to the email prefix if no name was provided and the display name is currently empty.
         final email = userCredential.user?.email ?? '';
         if (email.isNotEmpty) {
@@ -234,7 +245,9 @@ class AuthService {
 
       return credential;
     } catch (e) {
-      if (kDebugMode) debugPrint("Error signing in with email and password: $e");
+      if (kDebugMode) {
+        debugPrint("Error signing in with email and password: $e");
+      }
       rethrow;
     }
   }
@@ -267,20 +280,28 @@ class AuthService {
             GoogleAuthProvider.credential(idToken: idToken);
         return await _auth.signInWithCredential(firebaseCredential);
       } else {
-        if (kDebugMode) debugPrint("Unknown credential type: ${credential.runtimeType}");
+        if (kDebugMode) {
+          debugPrint("Unknown credential type: ${credential.runtimeType}");
+        }
       }
 
       return null;
     } on PlatformException catch (e) {
-      if (kDebugMode) debugPrint("Credential Manager Sign-In Error: ${e.message}");
+      if (kDebugMode) {
+        debugPrint("Credential Manager Sign-In Error: ${e.message}");
+      }
       rethrow;
     } catch (e) {
-      if (kDebugMode) debugPrint("Error signing in with Credential Manager: $e");
+      if (kDebugMode) {
+        debugPrint("Error signing in with Credential Manager: $e");
+      }
       // Check type properly to survive AOT minification
       if (e is CredentialException ||
           e.toString().contains('CredentialException')) {
         // This usually means the user cancelled the dialog or no credentials exist
-        if (kDebugMode) debugPrint("CredentialException details: ${(e as dynamic).message}");
+        if (kDebugMode) {
+          debugPrint("CredentialException details: ${(e as dynamic).message}");
+        }
         return null;
       }
       rethrow;
@@ -290,17 +311,29 @@ class AuthService {
   // Register with Email and Password
   Future<UserCredential?> registerWithEmailAndPassword(
     String email,
-    String password,
-  ) async {
+    String password, {
+    String? displayName,
+  }) async {
     try {
       final credential = await _auth.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      // Automatically send verification email on registration
+      final trimmedName = displayName?.trim();
+      if (credential.user != null &&
+          trimmedName != null &&
+          trimmedName.isNotEmpty) {
+        await credential.user!.updateDisplayName(trimmedName);
+        await credential.user!.reload();
+      }
+
+      // Send verification email AFTER displayName is set so the initial email is personalized.
       if (credential.user != null && !credential.user!.emailVerified) {
-        await credential.user!.sendEmailVerification();
+        await sendEmailVerification(
+          displayName: trimmedName,
+          userOverride: credential.user,
+        );
       }
 
       await _initCompleter.future;
@@ -318,19 +351,128 @@ class AuthService {
 
       return credential;
     } catch (e) {
-      if (kDebugMode) debugPrint("Error registering with email and password: $e");
+      if (kDebugMode) {
+        debugPrint("Error registering with email and password: $e");
+      }
       rethrow;
     }
   }
 
+  /// Sends a verification email via the custom Cloud Function mailer (high
+  /// inbox deliverability on a custom domain), falling back to Firebase Auth's
+  /// built-in mailer if the Cloud Function is not yet configured.
+  Future<void> sendEmailVerification({
+    String? displayName,
+    User? userOverride,
+  }) async {
+    final user = userOverride ?? _auth.currentUser;
+    if (user == null) {
+      throw FirebaseAuthException(
+        code: _errorNoCurrentUserCode,
+        message: _errorNoCurrentUMsg,
+      );
+    }
+    if (user.emailVerified) return;
+
+    final resolvedName = (displayName ?? user.displayName ?? '').trim();
+    try {
+      final callable = _functions.httpsCallable('sendVerificationEmail');
+      final response = await callable.call({
+        if (resolvedName.isNotEmpty) 'displayName': resolvedName,
+      });
+      final data = response.data;
+      if (data is Map) {
+        if (data['sent'] == true || data['alreadyVerified'] == true) {
+          return;
+        }
+        if (data['configured'] == false) {
+          if (kDebugMode) {
+            debugPrint(
+              'Custom verification mailer not configured; falling back to Firebase default.',
+            );
+          }
+        }
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'resource-exhausted') {
+        throw FirebaseAuthException(
+          code: 'too-many-requests',
+          message:
+              e.message ??
+              'Please wait before requesting another verification email.',
+        );
+      }
+      if (kDebugMode) {
+        debugPrint(
+          'sendVerificationEmail Cloud Function error (${e.code}): ${e.message}',
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('sendVerificationEmail fallback due to error: $e');
+      }
+    }
+
+    await user.sendEmailVerification(buildActionCodeSettings());
+  }
+
+  @visibleForTesting
+  ActionCodeSettings buildActionCodeSettings() {
+    String continueUrl = 'https://soulmateapp.link';
+    try {
+      final envUrl = dotenv.env['VERIFY_CONTINUE_URL']?.trim();
+      if (envUrl != null && envUrl.isNotEmpty) {
+        continueUrl = envUrl;
+      }
+    } catch (_) {
+      // dotenv may not be initialized in unit tests
+    }
+    return ActionCodeSettings(url: continueUrl, handleCodeInApp: false);
+  }
+
   // Send Password Reset Email
   Future<void> sendPasswordResetEmail(String email) async {
-    try {
-      await _auth.sendPasswordResetEmail(email: email);
-    } catch (e) {
-      if (kDebugMode) debugPrint("Error sending password reset email: $e");
-      rethrow;
+    final normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.isEmpty) {
+      throw FirebaseAuthException(
+        code: 'invalid-email',
+        message: 'Please enter a valid email address.',
+      );
     }
+
+    try {
+      final callable = _functions.httpsCallable('sendPasswordResetEmail');
+      final response = await callable.call({'email': normalizedEmail});
+      final data = response.data;
+      if (data is Map && data['configured'] == false) {
+        if (kDebugMode) {
+          debugPrint(
+            'Custom password reset mailer not configured; falling back to Firebase default.',
+          );
+        }
+      } else {
+        return;
+      }
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'resource-exhausted') {
+        throw FirebaseAuthException(
+          code: 'too-many-requests',
+          message:
+              e.message ?? 'Please wait before requesting another reset email.',
+        );
+      }
+      if (kDebugMode) {
+        debugPrint(
+          'sendPasswordResetEmail Cloud Function error (${e.code}): ${e.message}',
+        );
+      }
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('sendPasswordResetEmail fallback due to error: $e');
+      }
+    }
+
+    await _auth.sendPasswordResetEmail(email: normalizedEmail);
   }
 
   // Update Email
@@ -478,7 +620,9 @@ class AuthService {
         }
       }
     } catch (e) {
-      if (kDebugMode) debugPrint("Error clearing secure storage during signOut: $e");
+      if (kDebugMode) {
+        debugPrint("Error clearing secure storage during signOut: $e");
+      }
     }
 
     // Clear local chat/message cache from SharedPreferences
@@ -492,7 +636,9 @@ class AuthService {
         }
       }
     } catch (e) {
-      if (kDebugMode) debugPrint("Error clearing chat cache during signOut: $e");
+      if (kDebugMode) {
+        debugPrint("Error clearing chat cache during signOut: $e");
+      }
     }
 
     await _googleSignIn.signOut();

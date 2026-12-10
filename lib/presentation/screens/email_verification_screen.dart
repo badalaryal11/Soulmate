@@ -1,52 +1,86 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import '../../core/di/service_locator.dart';
 import 'create_profile_screen.dart';
 import 'login_screen.dart';
-import '../../core/di/service_locator.dart';
 
 class EmailVerificationScreen extends StatefulWidget {
-  const EmailVerificationScreen({super.key});
+  final bool emailJustSent;
+  final int resendCooldownSeconds;
+
+  const EmailVerificationScreen({
+    super.key,
+    this.emailJustSent = false,
+    this.resendCooldownSeconds = 60,
+  });
 
   @override
-  State<EmailVerificationScreen> createState() => _EmailVerificationScreenState();
+  State<EmailVerificationScreen> createState() =>
+      _EmailVerificationScreenState();
 }
 
 class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   bool _isEmailVerified = false;
-  Timer? _timer;
+  Timer? _pollTimer;
+  Timer? _cooldownTimer;
   bool _isResending = false;
+  int _cooldownRemaining = 0;
 
   @override
   void initState() {
     super.initState();
-    _isEmailVerified = FirebaseAuth.instance.currentUser?.emailVerified ?? false;
+    final user = ServiceLocator.authRepository.currentUser;
+    _isEmailVerified = user?.emailVerified ?? false;
 
     if (!_isEmailVerified) {
+      if (widget.emailJustSent && widget.resendCooldownSeconds > 0) {
+        _startCooldown(widget.resendCooldownSeconds);
+      }
       // Poll every 3 seconds
-      _timer = Timer.periodic(
+      _pollTimer = Timer.periodic(
         const Duration(seconds: 3),
         (_) => _checkEmailVerified(),
       );
     } else {
-      _navigateToNextScreen();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _navigateToNextScreen();
+      });
     }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _pollTimer?.cancel();
+    _cooldownTimer?.cancel();
     super.dispose();
   }
 
+  void _startCooldown(int seconds) {
+    _cooldownTimer?.cancel();
+    setState(() => _cooldownRemaining = seconds);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_cooldownRemaining <= 1) {
+        timer.cancel();
+        setState(() => _cooldownRemaining = 0);
+      } else {
+        setState(() => _cooldownRemaining--);
+      }
+    });
+  }
+
   Future<void> _checkEmailVerified() async {
-    final user = FirebaseAuth.instance.currentUser;
+    final user = ServiceLocator.authRepository.currentUser;
     if (user != null) {
       await user.reload();
       if (!mounted) return;
       if (user.emailVerified) {
-        _timer?.cancel();
+        _pollTimer?.cancel();
         setState(() {
           _isEmailVerified = true;
         });
@@ -57,7 +91,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
 
   void _navigateToNextScreen() {
     if (!mounted) return;
-    final user = FirebaseAuth.instance.currentUser;
+    final user = ServiceLocator.authRepository.currentUser;
     if (user != null) {
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
@@ -68,16 +102,26 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   }
 
   Future<void> _resendVerificationEmail() async {
+    if (_isResending || _cooldownRemaining > 0) return;
+
     setState(() => _isResending = true);
     try {
-      final user = FirebaseAuth.instance.currentUser;
-      if (user != null) {
-        await user.sendEmailVerification();
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Verification email sent! Check your inbox.')),
-        );
-      }
+      await ServiceLocator.authRepository.sendEmailVerification();
+      if (!mounted) return;
+      _startCooldown(widget.resendCooldownSeconds);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Verification email sent! Check your inbox.'),
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      final message = e.code == 'too-many-requests'
+          ? (e.message ?? 'Please wait a moment before requesting another email.')
+          : (e.message ?? 'Could not send verification email.');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -91,7 +135,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   }
 
   Future<void> _cancelAndLogout() async {
-    _timer?.cancel();
+    _pollTimer?.cancel();
+    _cooldownTimer?.cancel();
     await ServiceLocator.signOutUseCase.call();
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
@@ -103,6 +148,9 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final userEmail =
+        ServiceLocator.authRepository.currentUser?.email ?? 'your email';
+    final isButtonDisabled = _isResending || _cooldownRemaining > 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -113,12 +161,13 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
         automaticallyImplyLeading: false,
       ),
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
               Container(
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
@@ -142,8 +191,8 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
               ),
               const SizedBox(height: 16),
               Text(
-                'We sent a verification email to ${FirebaseAuth.instance.currentUser?.email ?? "your email"}. '
-                'Please check your inbox (and spam folder) and click the link to verify your account.',
+                'We sent a verification email to $userEmail. '
+                'Please check your inbox (or Promotions/Spam folder if it has not arrived yet) and click the link to verify your account.',
                 style: GoogleFonts.poppins(
                   fontSize: 15,
                   color: isDark ? Colors.white70 : Colors.grey[700],
@@ -169,7 +218,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                 width: double.infinity,
                 height: 50,
                 child: ElevatedButton(
-                  onPressed: _isResending ? null : _resendVerificationEmail,
+                  onPressed: isButtonDisabled ? null : _resendVerificationEmail,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFFE3C72),
                     foregroundColor: Colors.white,
@@ -187,7 +236,9 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                           ),
                         )
                       : Text(
-                          'Resend Email',
+                          _cooldownRemaining > 0
+                              ? 'Resend Email (${_cooldownRemaining}s)'
+                              : 'Resend Email',
                           style: GoogleFonts.poppins(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -208,6 +259,7 @@ class _EmailVerificationScreenState extends State<EmailVerificationScreen> {
                 ),
               ),
             ],
+            ),
           ),
         ),
       ),

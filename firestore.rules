@@ -7,6 +7,14 @@ service cloud.firestore {
       allow read: if request.auth != null;
       // Allow writing only if the user is signed in AND matches the document ID
       allow write: if request.auth != null && request.auth.uid == userId;
+
+      // Likes subcollection — incoming likes from other users
+      match /likes/{likeId} {
+        // Users can only read their own incoming likes
+        allow read: if request.auth != null && request.auth.uid == userId;
+        // Only Cloud Functions (admin SDK) can write likes — no client writes
+        allow write: if false;
+      }
     }
     // Allow access to chats only if the user is a participant
     match /chats/{chatId} {
