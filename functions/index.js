@@ -532,6 +532,62 @@ exports.onUserFavoritesUpdated = onDocumentUpdated(
   }
 );
 
+function isContinueUriError(error) {
+  const code = cleanString(error?.code);
+  return (
+    code === "auth/unauthorized-continue-uri" ||
+    code === "auth/invalid-continue-uri" ||
+    code === "auth/missing-continue-uri"
+  );
+}
+
+async function generateActionLinkWithFallback({
+  generator,
+  email,
+  continueUrl,
+  linkType,
+}) {
+  try {
+    return await generator(email, {
+      url: continueUrl,
+      handleCodeInApp: false,
+    });
+  } catch (error) {
+    if (!isContinueUriError(error)) {
+      throw error;
+    }
+    logger.warn("Continue URL rejected by Firebase Auth; retrying with default link settings", {
+      linkType,
+      code: error.code,
+    });
+    return await generator(email);
+  }
+}
+
+async function acquireEmailCooldown({ collection, docId, cooldownMs, now = Date.now() }) {
+  const rateRef = db.collection(collection).doc(docId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(rateRef);
+    const lastSentMs = Number(snap.data()?.lastSentAtMs || 0);
+    const elapsed = now - lastSentMs;
+    if (lastSentMs > 0 && elapsed < cooldownMs) {
+      return {
+        retryAfterSeconds: Math.ceil((cooldownMs - elapsed) / 1000),
+        sendNonce: lastSentMs,
+      };
+    }
+    tx.set(
+      rateRef,
+      {
+        lastSentAtMs: now,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return { retryAfterSeconds: 0, sendNonce: now };
+  });
+}
+
 exports.sendVerificationEmail = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Authentication required.");
@@ -561,24 +617,10 @@ exports.sendVerificationEmail = onCall(async (request) => {
   }
 
   // Enforce per-user cooldown so repeated taps do not hurt sender reputation.
-  const rateRef = db.collection(VERIFICATION_RATE_LIMIT_COLLECTION).doc(uid);
-  const now = Date.now();
-  const retryAfterSeconds = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(rateRef);
-    const lastSentMs = Number(snap.data()?.lastSentAtMs || 0);
-    const elapsed = now - lastSentMs;
-    if (lastSentMs > 0 && elapsed < VERIFICATION_COOLDOWN_MS) {
-      return Math.ceil((VERIFICATION_COOLDOWN_MS - elapsed) / 1000);
-    }
-    tx.set(
-      rateRef,
-      {
-        lastSentAtMs: now,
-        updatedAt: FieldValue.serverTimestamp(),
-      },
-      { merge: true }
-    );
-    return 0;
+  const { retryAfterSeconds, sendNonce } = await acquireEmailCooldown({
+    collection: VERIFICATION_RATE_LIMIT_COLLECTION,
+    docId: uid,
+    cooldownMs: VERIFICATION_COOLDOWN_MS,
   });
 
   if (retryAfterSeconds > 0) {
@@ -589,14 +631,17 @@ exports.sendVerificationEmail = onCall(async (request) => {
     );
   }
 
+  const auth = getAuth();
   const continueUrl = resolveContinueUrl(process.env.VERIFY_CONTINUE_URL);
-  const verificationLink = await getAuth().generateEmailVerificationLink(
+  const verificationLink = await generateActionLinkWithFallback({
+    generator: (targetEmail, settings) =>
+      settings
+        ? auth.generateEmailVerificationLink(targetEmail, settings)
+        : auth.generateEmailVerificationLink(targetEmail),
     email,
-    {
-      url: continueUrl,
-      handleCodeInApp: false,
-    }
-  );
+    continueUrl,
+    linkType: "verification",
+  });
 
   const displayName =
     cleanString(request.data?.displayName) ||
@@ -620,6 +665,7 @@ exports.sendVerificationEmail = onCall(async (request) => {
     "verification",
     uid,
     email,
+    String(sendNonce),
   ]);
   const { data, error } = await sendResendEmailWithRetry({
     apiKey: resendApiKey,
@@ -658,17 +704,10 @@ exports.sendPasswordResetEmail = onCall(async (request) => {
 
   const ipKey = hashKey(cleanString(request.rawRequest?.ip || "unknown"));
   const rateKey = buildFallbackIdempotencyKey(["password-reset", email, ipKey]);
-  const rateRef = db.collection(RESET_RATE_LIMIT_COLLECTION).doc(rateKey);
-  const now = Date.now();
-  const retryAfterSeconds = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(rateRef);
-    const lastSentMs = Number(snap.data()?.lastSentAtMs || 0);
-    const elapsed = now - lastSentMs;
-    if (lastSentMs > 0 && elapsed < PASSWORD_RESET_COOLDOWN_MS) {
-      return Math.ceil((PASSWORD_RESET_COOLDOWN_MS - elapsed) / 1000);
-    }
-    tx.set(rateRef, { lastSentAtMs: now, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    return 0;
+  const { retryAfterSeconds, sendNonce } = await acquireEmailCooldown({
+    collection: RESET_RATE_LIMIT_COLLECTION,
+    docId: rateKey,
+    cooldownMs: PASSWORD_RESET_COOLDOWN_MS,
   });
 
   if (retryAfterSeconds > 0) {
@@ -693,10 +732,16 @@ exports.sendPasswordResetEmail = onCall(async (request) => {
     return { sent: true, protected: true };
   }
 
+  const auth = getAuth();
   const continueUrl = resolveContinueUrl(process.env.VERIFY_CONTINUE_URL);
-  const resetLink = await getAuth().generatePasswordResetLink(email, {
-    url: continueUrl,
-    handleCodeInApp: false,
+  const resetLink = await generateActionLinkWithFallback({
+    generator: (targetEmail, settings) =>
+      settings
+        ? auth.generatePasswordResetLink(targetEmail, settings)
+        : auth.generatePasswordResetLink(targetEmail),
+    email,
+    continueUrl,
+    linkType: "password-reset",
   });
   const { subject, text, html } = buildPasswordResetEmailContent({ resetLink });
   const replyTo = cleanString(process.env.EMAIL_REPLY_TO);
@@ -712,6 +757,7 @@ exports.sendPasswordResetEmail = onCall(async (request) => {
     "password-reset",
     userRecord.uid,
     email,
+    String(sendNonce),
   ]);
   const { data, error } = await sendResendEmailWithRetry({
     apiKey: resendApiKey,
@@ -823,4 +869,6 @@ exports._testHelpers = {
   isTransientResendFailure,
   getResendRetryDelayMs,
   sendResendEmailWithRetry,
+  isContinueUriError,
+  generateActionLinkWithFallback,
 };

@@ -31,6 +31,28 @@ class _RegisterScreenState extends State<RegisterScreen> {
     super.dispose();
   }
 
+  bool _redirectIfUnverifiedAccountCreated() {
+    if (!mounted) return false;
+    final createdUser = ServiceLocator.authRepository.currentUser;
+    if (createdUser == null || createdUser.emailVerified) return false;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'Account created, but we could not send the verification link yet. Please tap Resend Email.',
+        ),
+      ),
+    );
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) =>
+            const EmailVerificationScreen(emailJustSent: false),
+      ),
+    );
+    return true;
+  }
+
   Future<void> _handleRegister() async {
     if (_formKey.currentState!.validate()) {
       setState(() => _isLoading = true);
@@ -81,6 +103,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
         }
       } on FirebaseAuthException catch (e) {
         debugPrint("Registration error: ${e.code} - ${e.message}");
+
+        if (_redirectIfUnverifiedAccountCreated()) return;
+
         String errorMessage;
 
         switch (e.code) {
@@ -106,6 +131,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ).showSnackBar(SnackBar(content: Text(errorMessage)));
       } catch (e) {
         debugPrint("Registration error: $e");
+        if (_redirectIfUnverifiedAccountCreated()) return;
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,

@@ -253,6 +253,37 @@ void main() {
     );
 
     test(
+      'sendEmailVerification retries without ActionCodeSettings when continueUrl is rejected',
+      () async {
+        final mockUser = MockUser();
+        when(mockAuth.currentUser).thenReturn(mockUser);
+        when(mockUser.emailVerified).thenReturn(false);
+        when(mockUser.displayName).thenReturn('Maya');
+        when(mockUser.sendEmailVerification(argThat(isNotNull))).thenThrow(
+          FirebaseAuthException(code: 'unauthorized-continue-uri'),
+        );
+        when(mockUser.sendEmailVerification()).thenAnswer((_) async {});
+
+        final fakeFunctions = FakeFirebaseFunctions({
+          'sendVerificationEmail': (_) async => {
+            'sent': false,
+            'configured': false,
+          },
+        });
+        final service = AuthService(
+          auth: mockAuth,
+          googleSignIn: mockGoogleSignIn,
+          functions: fakeFunctions,
+        );
+
+        await service.sendEmailVerification();
+
+        verify(mockUser.sendEmailVerification(argThat(isNotNull))).called(1);
+        verify(mockUser.sendEmailVerification()).called(1);
+      },
+    );
+
+    test(
       'buildActionCodeSettings defaults continueUrl to https://soulmateapp.link',
       () {
         final settings = authService.buildActionCodeSettings();

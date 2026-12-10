@@ -125,3 +125,29 @@ test("sendResendEmailWithRetry does not retry 400 errors", async () => {
   assert.equal(attempts, 1);
   assert.equal(result.error.statusCode, 400);
 });
+
+test("generateActionLinkWithFallback retries without settings on unauthorized-continue-uri", async () => {
+  const calls = [];
+  const link = await _testHelpers.generateActionLinkWithFallback({
+    generator: async (email, settings) => {
+      calls.push({ email, settings });
+      if (settings) {
+        const err = new Error("Continue URL not whitelisted");
+        err.code = "auth/unauthorized-continue-uri";
+        throw err;
+      }
+      return "https://default.firebaseapp.com/__/auth/action?oobCode=abc";
+    },
+    email: "maya@example.com",
+    continueUrl: "https://soulmateapp.link",
+    linkType: "verification",
+  });
+
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[0].settings, {
+    url: "https://soulmateapp.link",
+    handleCodeInApp: false,
+  });
+  assert.equal(calls[1].settings, undefined);
+  assert.equal(link, "https://default.firebaseapp.com/__/auth/action?oobCode=abc");
+});

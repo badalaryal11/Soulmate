@@ -413,7 +413,22 @@ class AuthService {
       }
     }
 
-    await user.sendEmailVerification(buildActionCodeSettings());
+    try {
+      await user.sendEmailVerification(buildActionCodeSettings());
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'unauthorized-continue-uri' ||
+          e.code == 'invalid-continue-uri' ||
+          e.code == 'missing-continue-uri') {
+        if (kDebugMode) {
+          debugPrint(
+            'ActionCodeSettings continueUrl rejected (${e.code}); retrying default Firebase verification email.',
+          );
+        }
+        await user.sendEmailVerification();
+      } else {
+        rethrow;
+      }
+    }
   }
 
   @visibleForTesting
